@@ -2,8 +2,8 @@
 
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
-import axios from 'axios';
 import Link from 'next/link';
+import { tenants as tenantsApi } from '../../lib/api';
 
 export default function ConnectStorePage() {
   const router = useRouter();
@@ -28,14 +28,12 @@ export default function ConnectStorePage() {
     setError('');
     setLoading(true);
 
-    console.log('Form data:', formData); // Debug log
-
     try {
       const token = localStorage.getItem('token');
-      console.log('Token:', token); // Debug log
       
       if (!token) {
         setError('Not authenticated. Please login first.');
+        setLoading(false);
         router.push('/auth/login');
         return;
       }
@@ -47,23 +45,14 @@ export default function ConnectStorePage() {
         return;
       }
 
-      console.log('Sending request to:', 'http://localhost:5000/tenants'); // Debug log
-
-      const response = await axios.post('http://localhost:5000/tenants', formData, {
-        headers: { 
-          Authorization: `Bearer ${token}`,
-          'Content-Type': 'application/json'
-        },
-      });
-
-      console.log('Response:', response.data); // Debug log
+      const response = await tenantsApi.create(formData);
 
       setSuccess(true);
       setTimeout(() => {
         router.push('/dashboard');
       }, 2000);
     } catch (err: any) {
-      console.error('Error details:', err); // Debug log
+      console.error('Error details:', err);
       const errorMsg = err.response?.data?.error || err.message || 'Failed to connect store. Please try again.';
       setError(errorMsg);
     } finally {

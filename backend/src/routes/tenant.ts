@@ -18,7 +18,9 @@ router.post('/', async (req: AuthRequest, res: Response) => {
     const { name, shopifyStoreUrl, shopifyAccessToken, shopifyAppId } = req.body as CreateTenantBody;
 
     if (!name || !shopifyStoreUrl || !shopifyAccessToken) {
-      return res.status(400).json({ error: 'Missing required fields: name, shopifyStoreUrl, shopifyAccessToken' });
+      return res.status(400).json({ 
+        error: 'Missing required fields: name, shopifyStoreUrl, shopifyAccessToken'
+      });
     }
 
     // Check if tenant already exists
