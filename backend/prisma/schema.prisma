@@ -1,0 +1,209 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// Multi-tenant root model
+model Tenant {
+  id                String     @id @default(cuid())
+  name              String
+  shopifyStoreUrl   String     @unique
+  shopifyAccessToken String
+  shopifyAppId      String?
+  
+  // Admin user who created this tenant
+  adminId           String
+  admin             User       @relation("TenantAdmin", fields: [adminId], references: [id], onDelete: Cascade)
+  
+  // Relations
+  userTenants       UserTenant[]
+  customers         Customer[]
+  orders            Order[]
+  products          Product[]
+  syncLogs          SyncLog[]
+  webhookLogs       WebhookLog[]
+  
+  // Metadata
+  createdAt         DateTime   @default(now())
+  updatedAt         DateTime   @updatedAt
+  isActive          Boolean    @default(true)
+  lastSyncedAt      DateTime?
+  
+  @@index([shopifyStoreUrl])
+  @@index([isActive])
+}
+
+// User authentication
+model User {
+  id                String     @id @default(cuid())
+  email             String     @unique
+  passwordHash      String
+  firstName         String?
+  lastName          String?
+  
+  // Multi-tenant membership
+  adminForTenants   Tenant[]   @relation("TenantAdmin")
+  userTenants       UserTenant[]
+  
+  createdAt         DateTime   @default(now())
+  updatedAt         DateTime   @updatedAt
+  lastLoginAt       DateTime?
+  
+  @@index([email])
+}
+
+// User-Tenant relationship
+model UserTenant {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tenantId  String
+  tenant    Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  role      String   @default("viewer") // viewer, editor, admin
+  
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  
+  @@unique([userId, tenantId])
+  @@index([tenantId])
+}
+
+// Customer data from Shopify
+model Customer {
+  id                String     @id @default(cuid())
+  tenantId          String
+  tenant            Tenant     @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  
+  shopifyCustomerId String
+  email             String?
+  firstName         String?
+  lastName          String?
+  phone             String?
+  totalSpend        Float      @default(0)
+  orderCount        Int        @default(0)
+  
+  // Metadata
+  createdAt         DateTime   @default(now())
+  updatedAt         DateTime   @updatedAt
+  shopifyCreatedAt  DateTime?
+  
+  orders            Order[]
+  
+  @@unique([tenantId, shopifyCustomerId])
+  @@index([tenantId])
+  @@index([email])
+  @@index([totalSpend])
+  @@index([createdAt])
+}
+
+// Order data from Shopify
+model Order {
+  id                String     @id @default(cuid())
+  tenantId          String
+  tenant            Tenant     @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  
+  shopifyOrderId    String
+  customerId        String?
+  customer          Customer?  @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  
+  totalPrice        Float
+  subtotalPrice     Float?
+  totalTax          Float?
+  status            String     // pending, completed, cancelled, etc
+  financialStatus   String?    // authorized, paid, refunded, voided, partially_refunded
+  fulfillmentStatus String?    // unshipped, partial, shipped, cancelled, etc
+  
+  orderNumber       Int
+  processedAt       DateTime?
+  createdAt         DateTime   @default(now())
+  updatedAt         DateTime   @updatedAt
+  shopifyCreatedAt  DateTime?
+  
+  // Line items (stored as JSON for flexibility)
+  lineItems         Json?
+  
+  @@unique([tenantId, shopifyOrderId])
+  @@index([tenantId])
+  @@index([customerId])
+  @@index([status])
+  @@index([processedAt])
+  @@index([createdAt])
+}
+
+// Product data from Shopify
+model Product {
+  id                String     @id @default(cuid())
+  tenantId          String
+  tenant            Tenant     @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  
+  shopifyProductId  String
+  title             String
+  description       String?
+  handle            String?
+  vendor            String?
+  price             Float?
+  compareAtPrice    Float?
+  inventory         Int        @default(0)
+  status            String     @default("active") // active, archived, draft
+  
+  // Variants stored as JSON for flexibility
+  variants          Json?
+  
+  createdAt         DateTime   @default(now())
+  updatedAt         DateTime   @updatedAt
+  shopifyCreatedAt  DateTime?
+  
+  @@unique([tenantId, shopifyProductId])
+  @@index([tenantId])
+  @@index([status])
+  @@index([createdAt])
+}
+
+// Data sync logs for debugging and monitoring
+model SyncLog {
+  id                String     @id @default(cuid())
+  tenantId          String
+  tenant            Tenant     @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  
+  dataType          String     // customers, orders, products
+  status            String     // pending, success, failed
+  recordsCount      Int        @default(0)
+  errorMessage      String?
+  
+  startedAt         DateTime   @default(now())
+  completedAt       DateTime?
+  duration          Int?       // milliseconds
+  
+  @@index([tenantId])
+  @@index([dataType])
+  @@index([status])
+  @@index([startedAt])
+}
+
+// Webhook logs for audit trail
+model WebhookLog {
+  id                String     @id @default(cuid())
+  tenantId          String
+  tenant            Tenant     @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  
+  eventType         String     // order.created, product.updated, etc
+  shopifyEventId    String?
+  status            String     // received, processed, failed
+  payload           Json
+  errorMessage      String?
+  
+  receivedAt        DateTime   @default(now())
+  processedAt       DateTime?
+  
+  @@index([tenantId])
+  @@index([eventType])
+  @@index([status])
+  @@index([receivedAt])
+}
